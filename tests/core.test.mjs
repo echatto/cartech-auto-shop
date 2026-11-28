@@ -1,0 +1,11 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {services,branches,manilaDate,slotsFor,dateAdd} from '../src/data.js';import {seed,addBooking,changeStatus,load,save,csv} from '../src/store.js';
+const now=new Date('2026-11-28T04:00:00Z'),date='2026-11-30',service=services[0],empty={appointments:[],inquiries:[]};const input={branchId:'tagbilaran',serviceId:'oil',date,time:'09:00',vehicle:'Sample sedan'};
+test('two distinct branches and 8 services',()=>{assert.equal(branches.length,2);assert.equal(services.length,8);assert.notEqual(branches[0].tel,branches[1].tel)});
+test('Manila date rollover',()=>assert.equal(manilaDate(new Date('2026-11-28T17:00:00Z')),'2026-11-29'));
+test('closed, past and distant dates',()=>{for(const d of ['2026-11-27','2026-11-29',dateAdd(manilaDate(now),61)])assert.deepEqual(slotsFor(d,service,[],'',now),[])});
+test('same-day elapsed slots unavailable',()=>assert.equal(slotsFor('2026-11-28',service,[],'',now).find(s=>s.time==='12:00').available,false));
+test('conflicts are branch specific, including overlaps',()=>{let d=addBooking(empty,input,now);assert.throws(()=>addBooking(d,{...input,time:'09:30'},now));assert.equal(addBooking(d,{...input,branchId:'tinago'},now).appointments.length,2)});
+test('cancel frees slot and rescheduling preserves reference',()=>{let d=addBooking(empty,input,now);const id=d.appointments[0].id;d=changeStatus(d,id,'Cancelled',now);assert.equal(slotsFor(date,service,d.appointments,'',now)[2].available,true);d=addBooking(d,{...input,time:'10:00'},now,id);assert.equal(d.appointments[0].id,id);assert.equal(d.appointments[0].time,'10:00');assert.equal(d.appointments.length,1)});
+test('invalid branch and non-fictional vehicle rejected',()=>{assert.throws(()=>addBooking(empty,{...input,branchId:'none'},now));assert.throws(()=>addBooking(empty,{...input,vehicle:'real'},now))});
+test('browser persistence adapter and bad JSON fallback',()=>{let raw;const storage={getItem:()=>raw,setItem:(k,v)=>raw=v};const d=seed(now);assert.equal(save(d,storage),true);assert.deepEqual(load(storage),d);raw='invalid';assert.equal(load(storage).appointments.length,2)});
+test('CSV formula escaping and quote escaping',()=>assert.equal(csv([['=1+2','a"b']]),`"'=1+2","a""b"`));
